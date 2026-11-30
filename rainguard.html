@@ -1,0 +1,116 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { Droplets, Gauge, Thermometer, Wind, ArrowRight } from "lucide-react";
+import { pageHead } from "@/lib/seo";
+import { describeCode } from "@/lib/weather";
+import { useDistrict } from "@/components/rg/district-context";
+import { useDistrictRisk, useRegionRisk, errMsg } from "@/components/rg/use-live";
+import { Attribution, Disclaimer, ErrorState, LoadingBlock, PageHeader, Panel, RiskBadge, StatusTag, WeatherIcon, riskFill } from "@/components/rg/bits";
+import { RainChart } from "@/components/rg/rain-chart";
+
+export const Route = createFileRoute("/")({
+  head: () => pageHead("Command overview", "Live weather, flood-risk indicator and statewide rainfall outlook for Tamil Nadu's 38 districts."),
+  component: Overview,
+});
+
+function Overview() {
+  const { district } = useDistrict();
+  const { q, risk } = useDistrictRisk();
+  const region = useRegionRisk();
+  const top = [...region.rows].sort((a, b) => b.risk.score - a.risk.score).slice(0, 8);
+
+  return (
+    <>
+      <PageHeader eyebrow="Command overview" title={`${district.name} district`} description="Live model forecast from Open-Meteo combined with a transparent, unvalidated prototype flood-risk indicator." actions={<StatusTag tag="prototype" />} />
+      <div className="mb-6"><Disclaimer /></div>
+      {q.isPending ? (
+        <LoadingBlock className="min-h-64" />
+      ) : q.isError ? (
+        <ErrorState message={errMsg(q.error)} onRetry={() => q.refetch()} />
+      ) : (
+        <div className="grid gap-5 lg:grid-cols-3">
+          <section className="relative overflow-hidden rounded-2xl bg-navy p-6 text-sidebar-foreground shadow-card lg:col-span-2">
+            <div className="pointer-events-none absolute -right-16 -top-16 size-64 rounded-full bg-primary/30 blur-3xl" aria-hidden="true" />
+            <div className="relative grid gap-6 sm:grid-cols-[minmax(0,1fr)_auto]">
+              <div className="min-w-0">
+                <p className="text-xs uppercase tracking-[0.18em] text-sidebar-foreground/60">Current conditions</p>
+                <div className="mt-2 flex items-center gap-4">
+                  <WeatherIcon code={q.data.current.code} className="size-14 text-sidebar-primary" />
+                  <div>
+                    <p className="font-display text-5xl font-bold">{Math.round(q.data.current.temperature)}°C</p>
+                    <p className="text-sm text-sidebar-foreground/75">{describeCode(q.data.current.code)} · feels like {Math.round(q.data.current.apparent)}°C</p>
+                  </div>
+                </div>
+              </div>
+              <dl className="grid grid-cols-2 gap-3 text-sm">
+                {[
+                  { I: Droplets, k: "Humidity", v: `${q.data.current.humidity}%` },
+                  { I: Wind, k: "Wind", v: `${Math.round(q.data.current.windSpeed)} km/h` },
+                  { I: Gauge, k: "Pressure", v: `${Math.round(q.data.current.pressure)} hPa` },
+                  { I: Thermometer, k: "Rain now", v: `${q.data.current.precipitation} mm` },
+                ].map(({ I, k, v }) => (
+                  <div key={k} className="rounded-xl bg-sidebar-accent/70 px-3 py-2">
+                    <dt className="flex items-center gap-1.5 text-[11px] text-sidebar-foreground/60"><I className="size-3.5" aria-hidden="true" />{k}</dt>
+                    <dd className="font-semibold">{v}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+            <div className="relative mt-6 grid grid-cols-3 gap-3 border-t border-sidebar-border pt-4 text-center">
+              <div><p className="text-[11px] text-sidebar-foreground/60">Rain next 24h</p><p className="font-display text-xl font-bold">{q.data.rain24} mm</p></div>
+              <div><p className="text-[11px] text-sidebar-foreground/60">Rain next 72h</p><p className="font-display text-xl font-bold">{q.data.rain72} mm</p></div>
+              <div><p className="text-[11px] text-sidebar-foreground/60">Max probability</p><p className="font-display text-xl font-bold">{q.data.prob24}%</p></div>
+            </div>
+          </section>
+
+          {risk && (
+            <Panel title="Flood-risk indicator" tag={<StatusTag tag="prototype" />}>
+              <div className="flex items-end gap-3">
+                <p className="font-display text-6xl font-extrabold" style={{ color: riskFill[risk.level] }}>{risk.score}</p>
+                <div className="pb-2"><p className="text-xs text-muted-foreground">of 100</p><RiskBadge level={risk.level} /></div>
+              </div>
+              <div className="mt-4 h-2.5 overflow-hidden rounded-full bg-muted" role="img" aria-label={`Risk score ${risk.score} of 100`}>
+                <div className="h-full rounded-full" style={{ width: `${risk.score}%`, background: riskFill[risk.level] }} />
+              </div>
+              <p className="mt-4 text-sm text-muted-foreground">Weighted from forecast rain and adjustable local assumptions. Not a water-depth estimate.</p>
+              <Link to="/flood" className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline">Open flood prediction <ArrowRight className="size-4" aria-hidden="true" /></Link>
+            </Panel>
+          )}
+
+          <Panel title="Rainfall, next 24 hours" className="lg:col-span-2" tag={<StatusTag tag="live" />}>
+            <RainChart hours={q.data.hourly.slice(0, 24)} />
+          </Panel>
+
+          <Panel title="7-day outlook">
+            <ul className="space-y-2">
+              {q.data.daily.map((d) => (
+                <li key={d.date} className="grid grid-cols-[3rem_auto_minmax(0,1fr)_auto] items-center gap-3 text-sm">
+                  <span className="font-medium">{new Date(d.date).toLocaleDateString("en-IN", { weekday: "short" })}</span>
+                  <WeatherIcon code={d.code} className="size-5 text-primary" />
+                  <span className="truncate text-muted-foreground">{d.precip} mm · {d.prob}%</span>
+                  <span className="font-semibold">{Math.round(d.tmax)}° / {Math.round(d.tmin)}°</span>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        </div>
+      )}
+
+      <Panel className="mt-5" title="Statewide watchlist · highest indicator scores" tag={<StatusTag tag="prototype" />} action={<Link to="/map" className="text-sm font-semibold text-primary hover:underline">Map</Link>}>
+        {region.q.isPending ? <LoadingBlock label="Loading 38 districts…" /> : region.q.isError ? <ErrorState message={errMsg(region.q.error)} onRetry={() => region.q.refetch()} /> : (
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            {top.map((r) => (
+              <div key={r.district.id} className="rounded-xl border border-border p-3">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+                  <p className="truncate font-semibold">{r.district.name}</p>
+                  <RiskBadge level={r.risk.level} />
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">Score {r.risk.score} · {r.rain24} mm today · {r.rain72} mm / 3 days</p>
+              </div>
+            ))}
+          </div>
+        )}
+      </Panel>
+      <div className="mt-6"><Attribution /></div>
+    </>
+  );
+}
